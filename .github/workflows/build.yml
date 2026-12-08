@@ -1,95 +1,26 @@
-name: Build
-on: push
-jobs:
-  b:
-    runs-on: ubuntu-latest
-    steps:
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-                  name = ln[10:].strip()
-                  buf = []
-              elif name is not None:
-                  buf.append(ln)
-          flush()
-          PY
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-k
-
-name: Build Android APK
+name: Build APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -102,6 +33,5 @@ jobs:
         with:
           name: ScannerApp-debug-apk
           path: app/build/outputs/apk/debug/*.apk
-
-0
-
+permissions:
+  
