@@ -1,33 +1,41 @@
-name: Build APK
-
-on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
-
+name: Build
+on: push
 jobs:
-  build:
+  b:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Unpack
+        run: |
+          python3 - <<'PY'
+          import os
+          lines = open("scanner.txt", encoding="utf-8").read().split("\n")
+          name = None
+          buf = []
+          def flush():
+              if name:
+                  os.makedirs(os.path.dirname(name) or ".", exist_ok=True)
+                  open(name, "w", encoding="utf-8").write("\n".join(buf))
+                  print("wrote", name)
+          for ln in lines:
+              if ln.startswith("=== FILE: "):
+                  flush()
+                  name = ln[10:].strip()
+                  buf = []
+              elif name is not None:
+                  buf.append(ln)
+          flush()
+          PY
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          name: ScannerApp-debug-apk
+          gradle-version: '8.7'
+      - name: Build
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
           path: app/build/outputs/apk/debug/*.apk
