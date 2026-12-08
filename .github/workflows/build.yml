@@ -9,7 +9,24 @@ jobs:
         run: |
           python3 - <<'PY'
           import os
-          lines = open("scanner.txt", encoding="utf-8").read().split("\n")
+          src = None
+          for root, dirs, files in os.walk("."):
+              if ".git" in root: continue
+              for f in files:
+                  p = os.path.join(root, f)
+                  try:
+                      t = open(p, encoding="utf-8", errors="ignore").read()
+                  except Exception:
+                      continue
+                  if "=== FILE: " in t:
+                      src = t
+                      print("found in", p)
+                      break
+              if src: break
+          if not src:
+              print("NO SOURCE FILE FOUND")
+              raise SystemExit(1)
+          lines = src.split("\n")
           name = None
           buf = []
           def flush():
