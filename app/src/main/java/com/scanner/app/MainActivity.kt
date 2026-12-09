@@ -5,6 +5,8 @@ import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.barcode.BarcodeScanning
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -129,6 +131,7 @@ class MainActivity : AppCompatActivity() {
                             contentResolver.update(uri, contentValues, null, null)
                         }
                     }
+                    output.savedUri?.let { readBarcode(it) }
                     runOnUiThread {
                         binding.captureButton.isEnabled = true
                         Toast.makeText(this@MainActivity, R.string.photo_saved, Toast.LENGTH_SHORT).show()
@@ -147,6 +150,27 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         )
+    }
+
+    private fun readBarcode(uri: android.net.Uri) {
+        val image = try {
+            InputImage.fromFilePath(this, uri)
+        } catch (e: Exception) {
+            android.util.Log.e("ScannerApp", "Cannot open image for barcode scan", e)
+            return
+        }
+
+        val scanner = BarcodeScanning.getClient()
+        scanner.process(image)
+            .addOnSuccessListener { barcodes ->
+                for (barcode in barcodes) {
+                    android.util.Log.d("ScannerApp", "Barcode: ${barcode.rawValue}")
+                }
+            }
+            .addOnFailureListener { e ->
+                android.util.Log.e("ScannerApp", "Barcode scan failed", e)
+            }
+            .addOnCompleteListener { scanner.close() }
     }
 
     override fun onDestroy() {
