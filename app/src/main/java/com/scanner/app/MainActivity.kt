@@ -5,47 +5,59 @@ import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.provider.MediaStore
+import android.widget.Button
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.camera.core.*
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.persian.TextRecognizerOptions
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.OutputStream
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var imageCapture: ImageCapture
     private lateinit var cameraExecutor: ExecutorService
-    private var imageCapture: ImageCapture? = null
+    private lateinit var viewFinder: PreviewView
 
-    private val barcodeScanner = BarcodeScanning.getClient()
-    private val persianTextRecognizer = TextRecognition.getClient(TextRecognizerOptions.Builder().build())
+    private val requestPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            startCamera()
+        } else {
+            Toast.makeText(this, "دسترسی به دوربین رد شد", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        if (allPermissionsGranted()) {
-            startCamera()
-        } else {
-            ActivityCompat.requestPermissions(
-                this, arrayOf(Manifest.permission.CAMERA), 10
-            )
-        }
+        viewFinder = findViewById(R.id.viewFinder)
+        val captureButton = findViewById<Button>(R.id.captureButton)
 
         cameraExecutor = Executors.newSingleThreadExecutor()
 
-        findViewById<android.widget.Button>(R.id.captureButton).setOnClickListener {
+        if (allPermissionsGranted()) {
+            startCamera()
+        } else {
+            requestPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+
+        captureButton.setOnClickListener {
             takePhotoAndProcess()
         }
     }
@@ -56,12 +68,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun startCamera() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
+
         cameraProviderFuture.addListener({
-            val cameraProvider = cameraProviderFuture.get()
-            val preview = Preview.Builder().build().also {
-                it.setSurfaceProvider(findViewById<PreviewView>(R.id.viewFinder).surfaceProvider)
-            }
+            val cameraProvider: ProcessCameraProvider = cameraProviderFuture.get()
+
+            val preview = Preview.Builder()
+                .build()
+                .also {
+                    it.setSurfaceProvider(viewFinder.surfaceProvider)
+                }
+
             imageCapture = ImageCapture.Builder().build()
+
             val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
 
             try {
@@ -70,8 +88,9 @@ class MainActivity : AppCompatActivity() {
                     this, cameraSelector, preview, imageCapture
                 )
             } catch (exc: Exception) {
-                Toast.makeText(this, "خطا در اجرای دوربین", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "شروع دوربین با خطا مواجه شد", Toast.LENGTH_SHORT).show()
             }
+
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -82,37 +101,36 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.getMainExecutor(this),
             object : ImageCapture.OnImageCapturedCallback() {
                 override fun onError(exc: ImageCaptureException) {
-                    Toast.makeText(baseContext, "خطا در عکاسی: ${exc.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(baseContext, "خطا در ثبت عکس", Toast.LENGTH_SHORT).show()
                 }
 
-                override fun onCaptureSuccess(imageProxy: ImageProxy) {
+                override fun onCaptureSuccess(imageProxy: androidx.camera.core.ImageProxy) {
                     val mediaImage = imageProxy.image
                     if (mediaImage != null) {
                         val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
                         
                         // ۱. اسکن بارکد
-                        barcodeScanner.process(image)
+                        val scanner = BarcodeScanning.getClient()
+                        scanner.process(image)
                             .addOnSuccessListener { barcodes ->
                                 for (barcode in barcodes) {
-                                    val rawValue = barcode.rawValue
-                                    if (!rawValue.isNullOrEmpty()) {
-                                        saveTextToDownloads("barcodes.txt", "Barcode: $rawValue\n")
-                                        Toast.makeText(baseContext, "بارکد ذخیره شد", Toast.LENGTH_SHORT).show()
-                                    }
+                                    val rawValue = barcode.rawValue ?: ""
+                                    saveTextToDownloads("barcodes.txt", rawValue)
                                 }
                             }
 
-                        // ۲. تشخیص متن فارسی (OCR)
-                        persianTextRecognizer.process(image)
+                        // ۲. تشخیص متن (OCR)
+                        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                        recognizer.process(image)
                             .addOnSuccessListener { visionText ->
                                 val text = visionText.text
                                 if (text.isNotBlank()) {
-                                    saveTextToDownloads("persian_ocr.txt", "OCR Text:\n$text\n---\n")
-                                    Toast.makeText(baseContext, "متن فارسی ذخیره شد", Toast.LENGTH_SHORT).show()
+                                    saveTextToDownloads("persian_ocr.txt", text)
                                 }
                             }
                             .addOnCompleteListener {
                                 imageProxy.close()
+                                Toast.makeText(baseContext, "تصویر پردازش و ذخیره شد", Toast.LENGTH_SHORT).show()
                             }
                     } else {
                         imageProxy.close()
@@ -122,21 +140,22 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun saveTextToDownloads(fileName: String, content: String) {
-        val resolver = contentResolver
+    private fun saveTextToDownloads(fileName: String, data: String) {
         val contentValues = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
             put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
             }
         }
 
+        val resolver = contentResolver
         val uri = resolver.insert(MediaStore.Files.getContentUri("external"), contentValues)
-        uri?.let {
+
+        if (uri != null) {
             val outputStream: OutputStream? = resolver.openOutputStream(uri, "wa")
-            outputStream?.use { stream ->
-                stream.write(content.toByteArray())
+            outputStream?.use {
+                it.write((data + "\n---\n").toByteArray())
             }
         }
     }
