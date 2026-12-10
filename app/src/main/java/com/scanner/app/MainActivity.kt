@@ -5,172 +5,140 @@ import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.barcode.BarcodeScanning
+import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.Preview
+import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.scanner.app.databinding.ActivityMainBinding
-import java.text.SimpleDateFormat
-import java.util.Locale
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.persian.TextRecognizerOptions
+import java.io.OutputStream
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var binding: ActivityMainBinding
     private lateinit var cameraExecutor: ExecutorService
     private var imageCapture: ImageCapture? = null
 
-    /** درخواست اجازه‌های دوربین (و در اندروید قدیمی، نوشتن حافظه) */
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        if (result[Manifest.permission.CAMERA] == true) {
-            startCamera()
-        } else {
-            Toast.makeText(this, R.string.camera_permission_required, Toast.LENGTH_LONG).show()
-        }
-    }
+    private val barcodeScanner = BarcodeScanning.getClient()
+    private val persianTextRecognizer = TextRecognition.getClient(TextRecognizerOptions.Builder().build())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        setContentView(R.layout.activity_main)
+
+        if (allPermissionsGranted()) {
+            startCamera()
+        } else {
+            ActivityCompat.requestPermissions(
+                this, arrayOf(Manifest.permission.CAMERA), 10
+            )
+        }
 
         cameraExecutor = Executors.newSingleThreadExecutor()
 
-        binding.captureButton.setOnClickListener { takePhoto() }
-
-        if (hasCameraPermission()) {
-            startCamera()
-        } else {
-            requestPermissions()
+        findViewById<android.widget.Button>(R.id.captureButton).setOnClickListener {
+            takePhotoAndProcess()
         }
     }
 
-    private fun requiredPermissions(): Array<String> {
-        val permissions = mutableListOf(Manifest.permission.CAMERA)
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
-            permissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        }
-        return permissions.toTypedArray()
-    }
-
-    private fun hasCameraPermission(): Boolean =
-        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED
-
-    private fun requestPermissions() {
-        permissionLauncher.launch(requiredPermissions())
-    }
+    private fun allPermissionsGranted() = ContextCompat.checkSelfPermission(
+        baseContext, Manifest.permission.CAMERA
+    ) == PackageManager.PERMISSION_GRANTED
 
     private fun startCamera() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
         cameraProviderFuture.addListener({
             val cameraProvider = cameraProviderFuture.get()
-
             val preview = Preview.Builder().build().also {
-                it.setSurfaceProvider(binding.previewView.surfaceProvider)
+                it.setSurfaceProvider(findViewById<PreviewView>(R.id.viewFinder).surfaceProvider)
             }
-
-            imageCapture = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                .build()
+            imageCapture = ImageCapture.Builder().build()
+            val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
 
             try {
                 cameraProvider.unbindAll()
                 cameraProvider.bindToLifecycle(
-                    this,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
-                    preview,
-                    imageCapture
+                    this, cameraSelector, preview, imageCapture
                 )
-            } catch (e: Exception) {
-                Toast.makeText(this, R.string.camera_start_failed, Toast.LENGTH_LONG).show()
+            } catch (exc: Exception) {
+                Toast.makeText(this, "خطا در اجرای دوربین", Toast.LENGTH_SHORT).show()
             }
         }, ContextCompat.getMainExecutor(this))
     }
 
-    private fun takePhoto() {
-        val capture = imageCapture ?: return
+    private fun takePhotoAndProcess() {
+        val imageCapture = imageCapture ?: return
 
-        binding.captureButton.isEnabled = false
-
-        // نام فایل بر اساس تاریخ و ساعت
-        val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
-        val contentValues = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "SCAN_$name")
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Scanner")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-        }
-
-        val outputOptions = ImageCapture.OutputFileOptions
-            .Builder(contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-            .build()
-
-        capture.takePicture(
-            outputOptions,
-            cameraExecutor,
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        output.savedUri?.let { uri ->
-                            contentValues.clear()
-                            contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                            contentResolver.update(uri, contentValues, null, null)
-                        }
-                    }
-                    output.savedUri?.let { readBarcode(it) }
-                    runOnUiThread {
-                        binding.captureButton.isEnabled = true
-                        Toast.makeText(this@MainActivity, R.string.photo_saved, Toast.LENGTH_SHORT).show()
-                    }
+        imageCapture.takePicture(
+            ContextCompat.getMainExecutor(this),
+            object : ImageCapture.OnImageCapturedCallback() {
+                override fun onError(exc: ImageCaptureException) {
+                    Toast.makeText(baseContext, "خطا در عکاسی: ${exc.message}", Toast.LENGTH_SHORT).show()
                 }
 
-                override fun onError(exc: ImageCaptureException) {
-                    runOnUiThread {
-                        binding.captureButton.isEnabled = true
-                        Toast.makeText(
-                            this@MainActivity,
-                            getString(R.string.photo_save_failed, exc.message ?: ""),
-                            Toast.LENGTH_LONG
-                        ).show()
+                override fun onCaptureSuccess(imageProxy: ImageProxy) {
+                    val mediaImage = imageProxy.image
+                    if (mediaImage != null) {
+                        val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+                        
+                        // ۱. اسکن بارکد
+                        barcodeScanner.process(image)
+                            .addOnSuccessListener { barcodes ->
+                                for (barcode in barcodes) {
+                                    val rawValue = barcode.rawValue
+                                    if (!rawValue.isNullOrEmpty()) {
+                                        saveTextToDownloads("barcodes.txt", "Barcode: $rawValue\n")
+                                        Toast.makeText(baseContext, "بارکد ذخیره شد", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+
+                        // ۲. تشخیص متن فارسی (OCR)
+                        persianTextRecognizer.process(image)
+                            .addOnSuccessListener { visionText ->
+                                val text = visionText.text
+                                if (text.isNotBlank()) {
+                                    saveTextToDownloads("persian_ocr.txt", "OCR Text:\n$text\n---\n")
+                                    Toast.makeText(baseContext, "متن فارسی ذخیره شد", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .addOnCompleteListener {
+                                imageProxy.close()
+                            }
+                    } else {
+                        imageProxy.close()
                     }
                 }
             }
         )
     }
 
-    private fun readBarcode(uri: android.net.Uri) {
-        val image = try {
-            InputImage.fromFilePath(this, uri)
-        } catch (e: Exception) {
-            android.util.Log.e("ScannerApp", "Cannot open image for barcode scan", e)
-            return
+    private fun saveTextToDownloads(fileName: String, content: String) {
+        val resolver = contentResolver
+        val contentValues = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            }
         }
 
-        val scanner = BarcodeScanning.getClient()
-        scanner.process(image)
-            .addOnSuccessListener { barcodes ->
-                for (barcode in barcodes) {
-                    android.util.Log.d("ScannerApp", "Barcode: ${barcode.rawValue}")
-                }
+        val uri = resolver.insert(MediaStore.Files.getContentUri("external"), contentValues)
+        uri?.let {
+            val outputStream: OutputStream? = resolver.openOutputStream(uri, "wa")
+            outputStream?.use { stream ->
+                stream.write(content.toByteArray())
             }
-            .addOnFailureListener { e ->
-                android.util.Log.e("ScannerApp", "Barcode scan failed", e)
-            }
-            .addOnCompleteListener { scanner.close() }
+        }
     }
 
     override fun onDestroy() {
