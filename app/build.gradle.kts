@@ -38,24 +38,19 @@ android {
         viewBinding = true
     }
 
+    // فایل‌های traineddata نباید فشرده شوند
     androidResources {
         noCompress += "traineddata"
     }
 }
-// فایل زبان فارسی را قبل از بیلد داخل assets می‌گذارد
+
+// فایل زبان فارسی را از ریشهٔ پروژه داخل assets کپی می‌کند
 val copyTrainedData by tasks.registering(Copy::class) {
     from(rootProject.file("fas.traineddata"))
-    into(layout.buildDirectory.dir("generated/tessdata/tessdata"))
+    into(layout.projectDirectory.dir("src/main/assets/tessdata"))
 }
 
-android.sourceSets.getByName("main").assets.srcDir(
-    layout.buildDirectory.dir("generated/tessdata")
-)
-
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }
-    .configureEach { dependsOn(copyTrainedData) }
-
-
+tasks.named("preBuild") { dependsOn(copyTrainedData) }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
@@ -70,7 +65,9 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("androidx.camera:camera-view:$cameraxVersion")
 
+    // بارکد
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
 
-    implementation("com.rmtheis:tess-two:9.1.0")
+    // OCR فارسی (Tesseract 5)
+    implementation("com.github.adaptech-cz.tesseract4android:tesseract4android:4.7.0")
 }
