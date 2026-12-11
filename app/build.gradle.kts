@@ -42,16 +42,19 @@ android {
         noCompress += "traineddata"
     }
 }
-
 // فایل زبان فارسی را قبل از بیلد داخل assets می‌گذارد
 val copyTrainedData by tasks.registering(Copy::class) {
     from(rootProject.file("fas.traineddata"))
-    into("src/main/assets/tessdata")
+    into(layout.buildDirectory.dir("generated/tessdata/tessdata"))
 }
 
-tasks.named("preBuild") {
-    dependsOn(copyTrainedData)
-}
+android.sourceSets.getByName("main").assets.srcDir(
+    layout.buildDirectory.dir("generated/tessdata")
+)
+
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }
+    .configureEach { dependsOn(copyTrainedData) }
+
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
