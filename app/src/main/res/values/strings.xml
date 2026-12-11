@@ -4,6 +4,9 @@
     <string name="camera_start_failed">راه‌اندازی دوربین ناموفق بود.</string>
     <string name="photo_saved">عکس در گالری ذخیره شد.</string>
     <string name="photo_save_failed">ذخیرهٔ عکس ناموفق بود: %1$s</string>
-    <string name="scan_saved">داده‌های اسکن با موفقیت ذخیره شد.</string>
-    <string name="scan_save_failed">خطا در ذخیره داده‌های اسکن: %1$s</string>
+    <string name="scan_saved">متن استخراج و ذخیره شد</string>
+    <string name="ocr_working">در حال خواندن متن…</string>
+    <string name="ocr_failed">خواندن متن ناموفق بود.</string>
+    <string name="ocr_empty">متنی پیدا نشد.</string>
+    <string name="ocr_not_saved">متن خوانده شد (ذخیره نشد)</string>
 </resources>
