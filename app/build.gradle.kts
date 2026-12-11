@@ -11,11 +11,8 @@ android {
         applicationId = "com.scanner.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
-
-        // برای کوچک‌شدن APK (اگر روی امولاتور x86 تست می‌کنی این دو خط را حذف کن):
-        // ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        versionCode = 1
+        versionName = "1.0"
     }
 
     buildTypes {
@@ -41,9 +38,8 @@ android {
         viewBinding = true
     }
 
-    // مدل tessdata نباید فشرده شود
     androidResources {
-        noCompress.add("traineddata")
+        noCompress += "traineddata"
     }
 }
 
@@ -60,12 +56,7 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("androidx.camera:camera-view:$cameraxVersion")
 
-    // بارکد
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
 
-    // چرخش تصویر بر اساس EXIF
-    implementation("androidx.exifinterface:exifinterface:1.3.7")
-
-    // OCR فارسی (Tesseract 5)
-    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    implementation("com.rmtheis:tess-two:9.1.0")
 }
