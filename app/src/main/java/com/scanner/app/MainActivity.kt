@@ -202,7 +202,8 @@ class MainActivity : AppCompatActivity() {
             android.util.Log.e("ScannerApp", "OCR failed", e)
             return null
         } finally {
-            try { tess?.end() } catch (_: Exception) {}
+              try { tess?.recycle() } catch (_: Exception) {}
+
             try { scaled?.recycle() } catch (_: Exception) {}
             try { bitmap?.recycle() } catch (_: Exception) {}
         }
