@@ -43,6 +43,16 @@ android {
     }
 }
 
+// فایل زبان فارسی را قبل از بیلد داخل assets می‌گذارد
+val copyTrainedData by tasks.registering(Copy::class) {
+    from(rootProject.file("fas.traineddata"))
+    into("src/main/assets/tessdata")
+}
+
+tasks.named("preBuild") {
+    dependsOn(copyTrainedData)
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
