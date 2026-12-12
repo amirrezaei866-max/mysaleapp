@@ -9,4 +9,14 @@
     <string name="ocr_failed">خواندن متن ناموفق بود.</string>
     <string name="ocr_empty">متنی پیدا نشد.</string>
     <string name="ocr_not_saved">متن خوانده شد (ذخیره نشد)</string>
+    <string name="finish">پایان</string>
+    <string name="result_title">نتیجهٔ اسکن‌ها</string>
+    <string name="open_file">باز کردن فایل</string>
+    <string name="close">بستن</string>
+    <string name="no_scans">هنوز اسکنی انجام نشده است.</string>
+    <string name="barcode_label">ترجمهٔ بارکد</string>
+    <string name="barcode_none">بارکدی یافت نشد</string>
+    <string name="scan_number">اسکن %1$d</string>
+    <string name="open_file_failed">برنامه‌ای برای باز کردن فایل پیدا نشد.</string>
+    <string name="file_path_hint">فایل: %1$s</string>
 </resources>
