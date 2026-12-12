@@ -2,6 +2,7 @@ package com.scanner.app
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -10,6 +11,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.Gravity
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -20,13 +24,24 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.common.InputImage
 import com.googlecode.tesseract.android.TessBaseAPI
 import com.scanner.app.databinding.ActivityMainBinding
+import com.scanner.app.databinding.DialogResultBinding
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+
+/** یک اسکن در حافظه */
+private data class ScanItem(
+    val index: Int,
+    val barcode: String,
+    val text: String
+)
 
 class MainActivity : AppCompatActivity() {
 
@@ -36,6 +51,13 @@ class MainActivity : AppCompatActivity() {
 
     private val dataPath: String by lazy { filesDir.absolutePath + "/tesseract/" }
     private val lang = "fas"
+
+    // ---- نشست فعلی ----
+    private val sessionStamp: String =
+        SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+    private val scans = mutableListOf<ScanItem>()
+    private var sessionFile: File? = null
+    private var finished = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -55,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         cameraExecutor = Executors.newSingleThreadExecutor()
 
         binding.captureButton.setOnClickListener { takePhoto() }
+        binding.finishButton.setOnClickListener { finishSession() }
 
         if (hasCameraPermission()) {
             startCamera()
@@ -64,6 +87,8 @@ class MainActivity : AppCompatActivity() {
 
         cameraExecutor.execute { copyTrainedData() }
     }
+
+    // ---------------- Tesseract ----------------
 
     private fun copyTrainedData() {
         try {
@@ -80,6 +105,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------- Permissions ----------------
+
     private fun requiredPermissions(): Array<String> {
         val permissions = mutableListOf(Manifest.permission.CAMERA)
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
@@ -95,6 +122,8 @@ class MainActivity : AppCompatActivity() {
     private fun requestPermissions() {
         permissionLauncher.launch(requiredPermissions())
     }
+
+    // ---------------- Camera ----------------
 
     private fun startCamera() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
@@ -155,32 +184,22 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
+                    val uri = output.savedUri
+                    if (uri == null) {
+                        runOnUiThread { binding.captureButton.isEnabled = true }
+                        return
+                    }
+
                     runOnUiThread {
-                        Toast.makeText(this@MainActivity, R.string.photo_saved, Toast.LENGTH_SHORT).show()
                         Toast.makeText(this@MainActivity, R.string.ocr_working, Toast.LENGTH_SHORT).show()
                     }
 
-                    val uri = output.savedUri
-                    if (uri != null) {
-                        val text = runOcr(uri)
-                        if (text != null) {
-                            val saved = if (text.isBlank()) false else saveText(name, text)
-                            runOnUiThread {
-                                binding.captureButton.isEnabled = true
-                                showResult(text, saved)
-                            }
-                        } else {
-                            runOnUiThread {
-                                binding.captureButton.isEnabled = true
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    R.string.ocr_failed,
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        }
-                    } else {
-                        runOnUiThread { binding.captureButton.isEnabled = true }
+                    val barcode = decodeBarcode(uri) ?: ""
+                    val text = runOcr(uri) ?: ""
+
+                    runOnUiThread {
+                        binding.captureButton.isEnabled = true
+                        addScan(barcode, text)
                     }
                 }
 
@@ -197,6 +216,39 @@ class MainActivity : AppCompatActivity() {
             }
         )
     }
+
+    // ---------------- Barcode ----------------
+
+    private fun decodeBarcode(uri: Uri): String? {
+        return try {
+            val bitmap = contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it)
+            } ?: return null
+
+            val image = InputImage.fromBitmap(bitmap, 0)
+            val scanner = BarcodeScanning.getClient()
+            val task = scanner.process(image)
+
+            // انتظار همگام (این تابع روی ترد پس‌زمینه اجرا می‌شود)
+            val deadline = System.currentTimeMillis() + 4000
+            while (!task.isComplete && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50)
+            }
+
+            val value = if (task.isSuccessful) {
+                task.result.firstOrNull()?.rawValue
+            } else null
+
+            scanner.close()
+            bitmap.recycle()
+            value
+        } catch (e: Exception) {
+            android.util.Log.e("ScannerApp", "barcode failed", e)
+            null
+        }
+    }
+
+    // ---------------- OCR ----------------
 
     private fun runOcr(uri: Uri): String? {
         var tess: TessBaseAPI? = null
@@ -288,42 +340,179 @@ class MainActivity : AppCompatActivity() {
         return result
     }
 
-    private fun saveText(name: String, text: String): Boolean {
+    // ---------------- Session / saving ----------------
+
+    /** افزودن اسکن به نشست + نمایش مینیمال در پنل پایین */
+    private fun addScan(barcode: String, text: String) {
+        val item = ScanItem(scans.size + 1, barcode, text)
+        scans.add(item)
+
+        binding.scanPanel.visibility = android.view.View.VISIBLE
+
+        val row = TextView(this).apply {
+            text = buildString {
+                append(getString(R.string.scan_number, item.index))
+                if (barcode.isNotBlank()) append("  |  ").append(getString(R.string.barcode_label)).append(": ").append(barcode)
+                if (text.isNotBlank()) append("\n").append(text.take(120).replace("\n", " "))
+            }
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 12f
+            gravity = Gravity.START
+            setPadding(0, 6, 0, 6)
+        }
+        binding.scanList.addView(row)
+
+        binding.scanPanel.post { binding.scanPanel.fullScroll(android.view.View.FOCUS_DOWN) }
+
+        // ذخیرهٔ فوری در همان یک فایل نشست
+        saveSessionFile()
+    }
+
+    /** همهٔ اسکن‌های نشست در یک فایل، هر اسکن یک بخش */
+    private fun buildSessionContent(): String {
+        val sb = StringBuilder()
+        sb.append("اسکن‌های نشست ").append(sessionStamp).append("\n")
+        sb.append("تعداد اسکن: ").append(scans.size).append("\n")
+        for (s in scans) {
+            sb.append("\n=== ").append(getString(R.string.scan_number, s.index)).append(" ===\n")
+            sb.append(getString(R.string.barcode_label)).append(": ")
+            sb.append(if (s.barcode.isBlank()) getString(R.string.barcode_none) else s.barcode)
+            sb.append("\n---\n")
+            sb.append(if (s.text.isBlank()) getString(R.string.ocr_empty) else s.text)
+            sb.append("\n")
+        }
+        return sb.toString()
+    }
+
+    private fun saveSessionFile(): File? {
+        if (scans.isEmpty()) return null
+        val content = buildSessionContent()
         return try {
+            // ۱) نسخهٔ داخلی برنامه (همیشه قابل نوشتن و قابل باز کردن با FileProvider)
+            val dir = File(cacheDir, "scans")
+            if (!dir.exists()) dir.mkdirs()
+            val f = File(dir, "SCAN_$sessionStamp.txt")
+            f.writeText(content)
+            sessionFile = f
+
+            // ۲) نسخهٔ قابل مشاهده در Download/Scanner
+            publishToDownloads(content)
+            f
+        } catch (e: Exception) {
+            android.util.Log.e("ScannerApp", "saveSessionFile failed", e)
+            null
+        }
+    }
+
+    private fun publishToDownloads(content: String) {
+        try {
+            val fileName = "SCAN_$sessionStamp.txt"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, "SCAN_$name.txt")
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                     put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
                     put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Scanner")
                 }
                 val uri = contentResolver.insert(
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                     values
-                ) ?: return false
-                contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                ) ?: return
+                contentResolver.openOutputStream(uri, "wt")?.use {
+                    it.write(content.toByteArray())
+                }
             } else {
                 val dir = File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                     "Scanner"
                 )
                 if (!dir.exists()) dir.mkdirs()
-                File(dir, "SCAN_$name.txt").writeText(text)
+                File(dir, fileName).writeText(content)
             }
-            true
         } catch (e: Exception) {
-            android.util.Log.e("ScannerApp", "saveText failed", e)
-            false
+            android.util.Log.e("ScannerApp", "publishToDownloads failed", e)
         }
     }
 
-    private fun showResult(text: String, saved: Boolean) {
-        val message = if (text.isBlank()) getString(R.string.ocr_empty) else text
-        val title = if (saved) R.string.scan_saved else R.string.ocr_not_saved
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage(message)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
+    /** دکمهٔ پایان: ذخیره + باز کردن خودکار فایل */
+    private fun finishSession() {
+        if (scans.isEmpty()) {
+            Toast.makeText(this, R.string.no_scans, Toast.LENGTH_SHORT).show()
+            return
+        }
+        finished = true
+        val file = saveSessionFile()
+        showResultDialog(file)
+        // باز کردن خودکار فایل پس از پایان کار
+        if (file != null) openFile(file)
+    }
+
+    private fun showResultDialog(file: File?) {
+        val dialogBinding = DialogResultBinding.inflate(layoutInflater)
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogBinding.root)
+            .setCancelable(true)
+            .create()
+
+        for (s in scans) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 8, 0, 12)
+            }
+            card.addView(TextView(this).apply {
+                text = getString(R.string.scan_number, s.index)
+                setTextColor(0xFFFFC107.toInt())
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            card.addView(TextView(this).apply {
+                text = getString(R.string.barcode_label) + ": " +
+                    if (s.barcode.isBlank()) getString(R.string.barcode_none) else s.barcode
+                setTextColor(0xFF80D8FF.toInt())
+                textSize = 13f
+                setPadding(0, 2, 0, 4)
+            })
+            card.addView(TextView(this).apply {
+                text = if (s.text.isBlank()) getString(R.string.ocr_empty) else s.text
+                setTextColor(0xFFEEEEEE.toInt())
+                textSize = 14f
+            })
+            dialogBinding.resultList.addView(card)
+        }
+
+        if (file != null) {
+            dialogBinding.resultTitle.text =
+                getString(R.string.file_path_hint, file.absolutePath)
+        }
+
+        dialogBinding.openFileButton.setOnClickListener {
+            if (file != null) openFile(file)
+        }
+        dialogBinding.closeButton.setOnClickListener { dialog.dismiss() }
+
+        dialog.show()
+    }
+
+    private fun openFile(file: File) {
+        try {
+            val uri: Uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "text/plain")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, getString(R.string.open_file)))
+        } catch (e: Exception) {
+            Toast.makeText(this, R.string.open_file_failed, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // اگر کاربر برنامه را بست، نشست ذخیره شود
+        if (!finished && scans.isNotEmpty()) saveSessionFile()
     }
 
     override fun onDestroy() {
