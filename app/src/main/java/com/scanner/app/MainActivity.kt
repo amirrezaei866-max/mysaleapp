@@ -350,10 +350,10 @@ class MainActivity : AppCompatActivity() {
         binding.scanPanel.visibility = android.view.View.VISIBLE
 
         val row = TextView(this).apply {
-            text = buildString {
+            this.text = buildString {
                 append(getString(R.string.scan_number, item.index))
                 if (barcode.isNotBlank()) append("  |  ").append(getString(R.string.barcode_label)).append(": ").append(barcode)
-                if (text.isNotBlank()) append("\n").append(text.take(120).replace("\n", " "))
+                if (item.text.isNotBlank()) append("\n").append(item.text.take(120).replace("\n", " "))
             }
             setTextColor(0xFFFFFFFF.toInt())
             textSize = 12f
@@ -511,7 +511,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        // اگ کاربر برنامه را بست، نشست ذخیره شود
+        // اگر کاربر برنامه را بست، نشست ذخیره شود
         if (!finished && scans.isNotEmpty()) saveSessionFile()
     }
 
