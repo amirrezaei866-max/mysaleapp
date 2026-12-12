@@ -511,7 +511,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        // اگر کاربر برنامه را بست، نشست ذخیره شود
+        // اگ کاربر برنامه را بست، نشست ذخیره شود
         if (!finished && scans.isNotEmpty()) saveSessionFile()
     }
 
