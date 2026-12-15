@@ -38,7 +38,6 @@ import java.util.concurrent.Executors
 
 import android.util.Size
 import androidx.camera.core.FocusMeteringAction
-import androidx.camera.core.ImageCapture
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 /** یک اسکن در حافظه */
