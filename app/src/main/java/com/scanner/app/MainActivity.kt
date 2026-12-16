@@ -1,3 +1,5 @@
+
+```kotlin
 package com.scanner.app
 
 import android.Manifest
@@ -11,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Size
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -19,9 +22,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -36,10 +42,6 @@ import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-import android.util.Size
-import androidx.camera.core.FocusMeteringAction
-import androidx.camera.core.resolutionselector.ResolutionSelector
-import androidx.camera.core.resolutionselector.ResolutionStrategy
 /** یک اسکن در حافظه */
 private data class ScanItem(
     val index: Int,
@@ -128,6 +130,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------- Camera ----------------
+
     private fun startCamera() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
         cameraProviderFuture.addListener({
@@ -162,7 +165,6 @@ class MainActivity : AppCompatActivity() {
                     imageCapture
                 )
 
-                // فوکوس و نوردهی با لمس روی پیش‌نمایش
                 binding.previewView.setOnTouchListener { _, event ->
                     if (event.action == android.view.MotionEvent.ACTION_UP) {
                         val point = binding.previewView.meteringPointFactory
@@ -180,8 +182,6 @@ class MainActivity : AppCompatActivity() {
             }
         }, ContextCompat.getMainExecutor(this))
     }
-
-
 
     private fun takePhoto() {
         val capture = imageCapture ?: return
@@ -280,7 +280,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------- OCR ----------------
-        private fun runOcr(uri: Uri): String? {
+
+    private fun runOcr(uri: Uri): String? {
         var tess: TessBaseAPI? = null
         var bitmap: Bitmap? = null
         var prepared: Bitmap? = null
@@ -314,21 +315,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-       
-        
-
-     
-             w) {
-                val x0 = (x - r).coerceAtLeast(0)
-                val x1 = (x + r).coerceAtMost(w - 1)
-                val area = ((x1 - x0 + 1) * (y1 - y0 + 1)).toFloat()
-                val sum = integ[rowBottom + x1 + 1] - integ[rowTop + x1 + 1] -
-                    integ[rowBottom + x0] + integ[rowTop + x0]
-                val bg = (sum / area).coerceAtLeast(1f)
-                val v = (g[y * w + x] / bg * 200f).toInt().coerceIn(0, 255)
-                out[y * w + x] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
-            }
+    private fun prepare(src: Bitmap): Bitmap {
+        val targetW = 2000
+        val bmp = if (src.width < targetW) {
+            val h = (src.height.toLong() * targetW / src.width).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(src, targetW, h, true)
+        } else {
+            src
         }
+
+        val w = bmp.width
+        val h = bmp.height
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+
+        val g = IntArray(w * h)
+        var minV = 255
+        var maxV = 0
+        for (i in px.indices) {
+            val c = px[i]
+            val v = ((c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114) / 1000
+            g[i] = v
+            if (v < minV) minV = v
+            if (v > maxV) maxV = v
+        }
+
+        val range = (maxV - minV).coerceAtLeast(1)
+        val out = IntArray(w * h)
+        for (i in g.indices) {
+            val v = ((g[i] - minV) * 255 / range).coerceIn(0, 255)
+            out[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+        }
+
+        val result = Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+        if (bmp !== src) bmp.recycle()
+        return result
+    }
 
     // ---------------- Session / saving ----------------
 
@@ -510,3 +532,4 @@ class MainActivity : AppCompatActivity() {
         cameraExecutor.shutdown()
     }
 }
+```
