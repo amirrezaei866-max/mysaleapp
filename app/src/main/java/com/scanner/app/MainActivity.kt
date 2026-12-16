@@ -1,4 +1,3 @@
-
 ```kotlin
 package com.scanner.app
 
