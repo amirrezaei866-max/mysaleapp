@@ -1,4 +1,3 @@
-```kotlin
 package com.scanner.app
 
 import android.Manifest
@@ -531,4 +530,3 @@ class MainActivity : AppCompatActivity() {
         cameraExecutor.shutdown()
     }
 }
-```
