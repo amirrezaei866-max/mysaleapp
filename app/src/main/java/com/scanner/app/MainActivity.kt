@@ -280,8 +280,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------- OCR ----------------
-
-    private fun runOcr(uri: Uri): String? {
+        private fun runOcr(uri: Uri): String? {
         var tess: TessBaseAPI? = null
         var bitmap: Bitmap? = null
         var prepared: Bitmap? = null
@@ -299,7 +298,8 @@ class MainActivity : AppCompatActivity() {
                 android.util.Log.e("ScannerApp", "tess init failed")
                 return null
             }
-            tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+            tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
+            tess.setVariable("preserve_interword_spaces", "1")
             tess.setImage(prepared)
 
             val text = tess.getUTF8Text()
@@ -314,47 +314,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun prepare(src: Bitmap): Bitmap {
-        val targetW = 2000
-        val bmp = if (src.width < targetW) {
-            val h = (src.height.toLong() * targetW / src.width).toInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(src, targetW, h, true)
-        } else {
-            src
-        }
+       
+        
 
-        val w = bmp.width
-        val h = bmp.height
-        val px = IntArray(w * h)
-        bmp.getPixels(px, 0, w, 0, 0, w, h)
-
-        val g = IntArray(w * h)
-        for (i in px.indices) {
-            val c = px[i]
-            g[i] = ((c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114) / 1000
-        }
-
-        val stride = w + 1
-        val integ = LongArray((w + 1) * (h + 1))
-        for (y in 0 until h) {
-            var rowSum = 0L
-            val rowBase = y * w
-            val cur = (y + 1) * stride
-            val prev = y * stride
-            for (x in 0 until w) {
-                rowSum += g[rowBase + x]
-                integ[cur + x + 1] = integ[prev + x + 1] + rowSum
-            }
-        }
-
-        val r = (minOf(w, h) / 16).coerceIn(15, 120)
-        val out = IntArray(w * h)
-        for (y in 0 until h) {
-            val y0 = (y - r).coerceAtLeast(0)
-            val y1 = (y + r).coerceAtMost(h - 1)
-            val rowTop = y0 * stride
-            val rowBottom = (y1 + 1) * stride
-            for (x in 0 until w) {
+     
+             w) {
                 val x0 = (x - r).coerceAtLeast(0)
                 val x1 = (x + r).coerceAtMost(w - 1)
                 val area = ((x1 - x0 + 1) * (y1 - y0 + 1)).toFloat()
@@ -365,11 +329,6 @@ class MainActivity : AppCompatActivity() {
                 out[y * w + x] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
             }
         }
-
-        val result = Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
-        if (bmp !== src) bmp.recycle()
-        return result
-    }
 
     // ---------------- Session / saving ----------------
 
